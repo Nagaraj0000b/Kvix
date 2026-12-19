@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kvix — a Redis-compatible key-value store, built from raw sockets in C++17</title>
+<meta name="description" content="Kvix is a single-threaded, epoll-based in-memory key-value server written from scratch in C++17. It speaks RESP, so redis-cli just works. TTL, O(1) LRU, AOF + snapshot persistence, crash recovery.">
+<meta property="og:title" content="Kvix — a Redis-compatible cache, written from raw sockets">
+<meta property="og:description" content="C++17 · epoll · RESP · TTL · O(1) LRU · AOF + snapshot. ~173,600 GET ops/sec measured with redis-benchmark on WSL2.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231C1915'/%3E%3Ctext x='16' y='22' font-family='monospace' font-size='17' font-weight='bold' fill='%23F5EFE3' text-anchor='middle'%3EK%3C/text%3E%3C/svg%3E">
+<style>
+:root{
+  --paper:#FAF7F1; --paper-2:#F2EEE5; --card:#FFFDF8; --ink:#1C1915; --ink-2:#3D3830;
+  --muted:#6F695D; --faint:#9A937F; --line:#E1DACA; --line-2:#D3CCB9;
+  --accent:#A84E1F; --accent-dark:#8A3E13; --accent-soft:#F6E9DD;
+  --good:#2E6B4F; --dark:#171512; --dark-2:#221E19; --dark-line:#3A342B; --cream:#F5EFE3;
+  --cream-dim:#B9B0A0; --err:#E2A08F;
+  --serif:Georgia,"Iowan Old Style","Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --max:1120px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;scroll-padding-top:88px}
+body{background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:16.5px;line-height:1.6;-webkit-font-smoothing:antialiased}
+::selection{background:var(--accent);color:#fff}
+a{color:inherit}
+code,kbd{font-family:var(--mono);font-size:.86em}
+.wrap{max-width:var(--max);margin:0 auto;padding:0 28px}
+.mono{font-family:var(--mono)}
+.eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);font-weight:600}
+h1,h2,h3{font-family:var(--serif);font-weight:500;line-height:1.12;letter-spacing:-.01em}
+h2{font-size:clamp(30px,4.2vw,42px);margin:14px 0 12px}
+h3{font-size:21px;line-height:1.3}
+.lead{color:var(--muted);font-size:18px;max-width:64ch}
+section{padding:88px 0;border-top:1px solid var(--line)}
+section:first-of-type{border-top:none}
+.sec-head{margin-bottom:40px}
+.sec-head p.lead{margin-top:10px}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:12px 20px;border-radius:6px;font-weight:600;font-size:15px;text-decoration:none;border:1px solid transparent;cursor:pointer;transition:background .15s,border-color .15s,transform .15s}
+.btn-primary{background:var(--ink);color:var(--cream)}
+.btn-primary:hover{background:#000}
+.btn-ghost{border-color:var(--line-2);color:var(--ink);background:transparent}
+.btn-ghost:hover{border-color:var(--ink)}
+.btn-sm{padding:8px 13px;font-size:13.5px;border-radius:5px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.reveal{opacity:0;transform:translateY(14px);transition:opacity .6s ease,transform .6s ease}
+.hero-grid>*,.repl-shell>*,.arch-grid>*,.decisions>*,.bench-grid>*,.prove>*,.two-col>*,.build-grid>*,.spec-strip>*{min-width:0}
+.decision pre,.trace pre,.codeblock{max-width:100%}
+.reveal.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}html{scroll-behavior:auto}.reveal{opacity:1;transform:none}}
+/* ---------- nav ---------- */
+nav{position:sticky;top:0;z-index:50;background:rgba(250,247,241,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.nav-in{max-width:var(--max);margin:0 auto;padding:0 28px;height:64px;display:flex;align-items:center;gap:28px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;font-family:var(--serif);font-size:22px;font-weight:600}
+.brand-mark{width:30px;height:30px;background:var(--ink);color:var(--cream);border-radius:6px;display:grid;place-items:center;font-family:var(--mono);font-weight:700;font-size:17px}
+.brand small{font-family:var(--mono);font-size:11px;color:var(--muted);letter-spacing:.08em;font-weight:400;margin-left:2px}
+.nav-links{display:flex;gap:24px;margin-left:auto;font-size:14.5px;color:var(--ink-2)}
+.nav-links a{text-decoration:none;color:var(--muted)}
+.nav-links a:hover{color:var(--ink)}
+.nav-cta{display:flex;align-items:center;gap:10px;margin-left:auto}
+.nav-links + .nav-cta{margin-left:0}
+.menu-btn{display:none;background:none;border:1px solid var(--line-2);border-radius:6px;padding:8px 11px;font-family:var(--mono);font-size:14px;cursor:pointer}
+.mobile-menu{display:none;border-top:1px solid var(--line);padding:10px 28px 18px;background:var(--paper)}
+.mobile-menu.open{display:block}
+.mobile-menu a{display:block;padding:9px 0;text-decoration:none;color:var(--ink-2);border-bottom:1px solid var(--line)}
+@media(max-width:820px){.nav-links{display:none}.menu-btn{display:block}.nav-cta{margin-left:auto}.nav-cta .btn-ghost{display:none}}
+</style>
+</head>
+<body>
+<style>
+/* ---------- hero ---------- */
+.hero{padding:76px 0 64px}
+.hero-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:56px;align-items:start}
+.hero h1{font-size:clamp(42px,5.6vw,64px);line-height:1.04;margin:18px 0 20px}
+.hero h1 em{font-style:italic;color:var(--accent)}
+.hero .lead{font-size:19px}
+.hero-ctas{display:flex;gap:12px;flex-wrap:wrap;margin:28px 0 32px}
+.hero-meta{display:flex;flex-wrap:wrap;gap:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.hero-meta div{padding:12px 18px 12px 0;margin-right:18px;border-right:1px solid var(--line)}
+.hero-meta div:last-child{border-right:none;margin-right:0}
+.hero-meta dt{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
+.hero-meta dd{font-family:var(--mono);font-size:15px;margin-top:2px}
+.resp-card{background:var(--dark);color:var(--cream);border-radius:10px;overflow:hidden;box-shadow:0 18px 40px -18px rgba(28,25,21,.45)}
+.resp-card header{display:flex;justify-content:space-between;align-items:center;padding:11px 16px;border-bottom:1px solid var(--dark-line);font-family:var(--mono);font-size:12.5px;color:var(--cream-dim)}
+.resp-card header b{color:var(--cream);font-weight:600}
+.resp-body{padding:18px 18px 14px;font-family:var(--mono);font-size:14.5px;line-height:1.75}
+.resp-body .star{color:#D98E5F;font-weight:700}
+.resp-body .dollar{color:#9DBE9A;font-weight:700}
+.resp-body .str{color:var(--cream)}
+.resp-body .crlf{color:#6E6659}
+.resp-body .note{color:#8A8172;font-size:12px;line-height:1.5;padding-left:14px;margin-top:4px}
+.resp-reply{border-top:1px solid var(--dark-line);padding:13px 18px;font-family:var(--mono);font-size:14.5px;display:flex;justify-content:space-between}
+.resp-reply .ok{color:#9DBE9A}
+.resp-reply span:last-child{color:var(--cream-dim);font-size:12.5px}
+.spec-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:56px}
+.spec-strip div{background:var(--card);padding:20px 22px}
+.spec-strip b{display:block;font-family:var(--serif);font-size:26px;font-weight:500}
+.spec-strip span{font-size:13.5px;color:var(--muted)}
+@media(max-width:900px){.hero-grid{grid-template-columns:1fr}.spec-strip{grid-template-columns:1fr 1fr}.hero-meta div{padding-right:12px;margin-right:12px}}
+@media(max-width:520px){.spec-strip{grid-template-columns:1fr}.hero-meta{flex-direction:column;gap:8px}.hero-meta div{border-right:none;padding:6px 0}}
+/* ---------- REPL ---------- */
+.repl-shell{display:grid;grid-template-columns:1.35fr .85fr;gap:20px;align-items:start}
+@media(max-width:980px){.repl-shell{grid-template-columns:1fr}}
+.term{background:var(--dark);border-radius:10px;overflow:hidden;box-shadow:0 18px 40px -18px rgba(28,25,21,.45)}
+.term-bar{display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid var(--dark-line);font-family:var(--mono);font-size:12.5px;color:var(--cream-dim)}
+.term-bar .dot{width:10px;height:10px;border-radius:50%;background:#4A443A}
+.term-bar .dot:nth-child(2){background:#5A5142}.term-bar .dot:nth-child(3){background:#6B5F4B}
+.term-bar b{margin-left:auto;color:var(--cream);font-weight:600}
+.term-bar .live{color:#9DBE9A}.term-bar .dead{color:var(--err)}
+.term-out{height:340px;overflow-y:auto;padding:16px 18px;font-family:var(--mono);font-size:13.8px;line-height:1.65;color:var(--cream)}
+.term-out .echo{color:var(--cream)}
+.term-out .echo .prompt{color:#9DBE9A}
+.term-out .out{color:#D8CDBB}
+.term-out .out.err{color:var(--err)}
+.term-out .sys{color:#8A8172;font-style:italic}
+.term-out .resp-line{color:#7E96B8;font-size:12.5px}
+.term-form{display:flex;gap:8px;padding:12px 14px;border-top:1px solid var(--dark-line);align-items:center}
+.term-form .prompt{font-family:var(--mono);color:#9DBE9A;font-size:14px;white-space:nowrap}
+.term-form input{flex:1;background:var(--dark-2);border:1px solid var(--dark-line);border-radius:6px;color:var(--cream);font-family:var(--mono);font-size:14px;padding:10px 12px;outline:none}
+.term-form input:focus{border-color:#6B5F4B}
+.term-form input:disabled{opacity:.45}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line-2);background:var(--card);border-radius:20px;padding:6px 12px;cursor:pointer}
+.chip:hover{border-color:var(--ink)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:20px}
+.panel>h3{padding:15px 18px 12px;border-bottom:1px solid var(--line);font-family:var(--sans);font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.panel .body{padding:14px 18px}
+.store-row{display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:center;padding:9px 0;border-bottom:1px dashed var(--line);font-family:var(--mono);font-size:13.5px}
+.store-row:last-child{border-bottom:none}
+.store-row .k{font-weight:600}
+.store-row .v{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px}
+.badge{font-size:10.5px;letter-spacing:.08em;padding:3px 7px;border-radius:4px;font-weight:700}
+.badge.mru{background:var(--accent-soft);color:var(--accent-dark)}
+.badge.lru{background:#F0E4DC;color:#8A6A55}
+.badge.ttl{background:var(--paper-2);color:var(--muted);border:1px solid var(--line)}
+.empty-note{color:var(--faint);font-size:14px;padding:6px 0}
+.capbar{display:flex;gap:6px;margin-top:12px}
+.capbar i{flex:1;height:8px;border-radius:4px;background:var(--paper-2);border:1px solid var(--line)}
+.capbar i.fill{background:var(--accent);border-color:var(--accent)}
+.capbar i.fill.old{background:#D9B49A;border-color:#D9B49A}
+.aof-row{font-family:var(--mono);font-size:12.8px;padding:7px 0;border-bottom:1px dashed var(--line);display:flex;justify-content:space-between;gap:10px}
+.aof-row:last-child{border-bottom:none}
+.aof-row .fsync{color:var(--good);font-size:11.5px;white-space:nowrap}
+.pers-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.btn-danger{border:1px solid #C99A8A;color:#8F3A26;background:#FBF0EC}
+.btn-danger:hover{border-color:#8F3A26}
+.btn-dark2{background:var(--dark);color:var(--cream)}
+.fineprint{font-size:13.5px;color:var(--muted);margin-top:14px;max-width:78ch}
+.fineprint code{color:var(--ink-2)}
+/* ---------- architecture ---------- */
+.arch-grid{display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:start}
+@media(max-width:900px){.arch-grid{grid-template-columns:1fr}}
+.layers{display:flex;flex-direction:column}
+.layer{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:16px 18px;cursor:pointer;transition:border-color .15s,box-shadow .15s;text-align:left;font:inherit;color:inherit;width:100%}
+.layer:hover{border-color:var(--line-2)}
+.layer.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.layer .l-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.layer .l-num{font-family:var(--mono);font-size:12px;color:var(--faint)}
+.layer h3{font-family:var(--sans);font-size:16px;font-weight:700}
+.layer .files{font-family:var(--mono);font-size:12.5px;color:var(--accent);margin-top:3px}
+.layer p{font-size:14px;color:var(--muted);margin-top:6px}
+.layer-arrow{text-align:center;color:var(--faint);font-family:var(--mono);font-size:14px;padding:3px 0}
+.trace{background:var(--dark);color:var(--cream);border-radius:10px;padding:22px;position:sticky;top:84px}
+.trace h3{font-family:var(--sans);font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--cream-dim);font-weight:700}
+.trace .step-count{font-family:var(--mono);color:#D98E5F;font-size:13px;margin-left:8px}
+.trace h4{font-family:var(--serif);font-size:24px;font-weight:500;margin:12px 0 8px}
+.trace p{color:var(--cream-dim);font-size:15px}
+.trace code{color:#E8C9AE}
+.trace pre{background:var(--dark-2);border:1px solid var(--dark-line);border-radius:8px;padding:13px 15px;font-family:var(--mono);font-size:12.8px;line-height:1.6;margin:14px 0;overflow-x:auto;white-space:pre}
+.trace-nav{display:flex;gap:8px;margin-top:16px;align-items:center}
+.trace-nav button{font-family:var(--mono);font-size:13px;padding:8px 14px;border-radius:6px;border:1px solid var(--dark-line);background:var(--dark-2);color:var(--cream);cursor:pointer}
+.trace-nav button:hover{border-color:#6B5F4B}
+.trace-nav button:disabled{opacity:.4;cursor:default}
+.trace-dots{display:flex;gap:6px;margin-left:auto}
+.trace-dots i{width:8px;height:8px;border-radius:50%;background:#4A443A;cursor:pointer}
+.trace-dots i.on{background:#D98E5F}
+/* ---------- decisions ---------- */
+.decisions{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media(max-width:900px){.decisions{grid-template-columns:1fr}}
+.decision{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:24px;display:flex;flex-direction:column}
+.decision .d-num{font-family:var(--mono);font-size:12px;color:var(--accent);letter-spacing:.1em}
+.decision h3{margin:8px 0 10px;font-size:23px}
+.decision p{color:var(--muted);font-size:15px}
+.decision p+p{margin-top:10px}
+.decision pre{background:var(--dark);color:#D8CDBB;border-radius:8px;padding:14px 16px;font-family:var(--mono);font-size:12.8px;line-height:1.65;overflow-x:auto;margin:16px 0;white-space:pre}
+.decision pre .cm{color:#8A8172}
+.tradeoff{margin-top:auto;border-top:1px solid var(--line);padding-top:13px;font-size:14px;color:var(--ink-2)}
+.tradeoff b{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);display:block;margin-bottom:4px}
+/* ---------- benchmarks ---------- */
+.bench-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:28px;align-items:start}
+@media(max-width:900px){.bench-grid{grid-template-columns:1fr}}
+.bench-hero{background:var(--dark);color:var(--cream);border-radius:10px;padding:28px}
+.bench-hero .big{font-family:var(--serif);font-size:52px;line-height:1;margin:10px 0 4px}
+.bench-hero .big small{font-size:20px;color:var(--cream-dim)}
+.bench-hero p{color:var(--cream-dim);font-size:14.5px}
+.bar-row{margin-top:22px}
+.bar-row .bar-label{display:flex;justify-content:space-between;font-family:var(--mono);font-size:13px;margin-bottom:7px}
+.bar-row .bar-label b{color:#E8C9AE}
+.bar-track{height:14px;background:var(--dark-2);border-radius:7px;overflow:hidden}
+.bar-fill{height:100%;width:0;border-radius:7px;background:#D98E5F;transition:width 1s cubic-bezier(.2,.7,.2,1)}
+.bar-fill.set{background:#8A8172}
+.bench-table{width:100%;border-collapse:collapse;font-size:15px;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.bench-table th,.bench-table td{padding:13px 16px;text-align:left;border-bottom:1px solid var(--line)}
+.bench-table th{font-family:var(--mono);font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);background:var(--paper-2)}
+.bench-table tr:last-child td{border-bottom:none}
+.bench-table td.num{font-family:var(--mono);font-size:14.5px}
+.method{margin-top:16px;font-size:14px;color:var(--muted)}
+.method code{color:var(--ink-2)}
+.prove{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:24px}
+@media(max-width:640px){.prove{grid-template-columns:1fr}}
+.prove div{border:1px solid var(--line);border-radius:10px;padding:18px;background:var(--card)}
+.prove h3{font-family:var(--sans);font-size:14px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-bottom:8px}
+.prove p{font-size:14.5px;color:var(--muted)}
+/* ---------- commands ---------- */
+.cmd-tools{display:flex;gap:12px;align-items:center;margin-bottom:18px;flex-wrap:wrap}
+.cmd-tools input{flex:1;min-width:220px;padding:11px 14px;border:1px solid var(--line-2);border-radius:6px;font-size:15px;background:var(--card);font-family:var(--mono)}
+.cmd-count{font-family:var(--mono);font-size:13px;color:var(--muted)}
+table.cmds{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);font-size:15px}
+table.cmds th,table.cmds td{padding:13px 16px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+table.cmds th{font-family:var(--mono);font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);background:var(--paper-2)}
+table.cmds tbody tr{cursor:pointer}
+table.cmds tbody tr:hover{background:var(--accent-soft)}
+table.cmds td.cmd{font-family:var(--mono);font-weight:700;font-size:14.5px;white-space:nowrap}
+table.cmds td.syn{font-family:var(--mono);font-size:13.5px;color:var(--accent-dark)}
+table.cmds td.ret{font-family:var(--mono);font-size:13.5px}
+table.cmds td.desc{color:var(--muted);font-size:14.5px}
+@media(max-width:760px){table.cmds td.desc,table.cmds th:nth-child(4){display:none}}
+/* ---------- build ---------- */
+.tabs{display:flex;gap:8px;margin-bottom:0}
+.tabs button{padding:10px 18px;border:1px solid var(--line-2);border-bottom:none;background:var(--paper-2);border-radius:8px 8px 0 0;font-family:var(--mono);font-size:14px;cursor:pointer}
+.tabs button.on{background:var(--dark);color:var(--cream);border-color:var(--dark)}
+.codeblock{position:relative;background:var(--dark);color:#D8CDBB;border-radius:0 10px 10px 10px;padding:20px 22px;font-family:var(--mono);font-size:14px;line-height:1.7;overflow-x:auto;white-space:pre}
+.codeblock .cm{color:#8A8172}
+.codeblock .str{color:#E8C9AE}
+.copy-btn{position:absolute;top:12px;right:12px;background:var(--dark-2);color:var(--cream-dim);border:1px solid var(--dark-line);border-radius:6px;padding:6px 12px;font-family:var(--mono);font-size:12px;cursor:pointer}
+.copy-btn:hover{color:var(--cream)}
+.build-grid{display:grid;grid-template-columns:1.2fr .8fr;gap:28px;align-items:start;margin-top:28px}
+@media(max-width:900px){.build-grid{grid-template-columns:1fr}}
+.checklist{list-style:none}
+.checklist li{padding:11px 0;border-bottom:1px solid var(--line);font-size:15px;display:flex;gap:12px}
+.checklist li:last-child{border-bottom:none}
+.checklist li::before{content:"—";color:var(--accent);font-family:var(--mono)}
+/* ---------- limits / roadmap ---------- */
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media(max-width:820px){.two-col{grid-template-columns:1fr}}
+.col-card{border:1px solid var(--line);border-radius:10px;padding:24px;background:var(--card)}
+.col-card h3{font-size:24px;margin-bottom:6px}
+.col-card ul{list-style:none;margin-top:12px}
+.col-card li{padding:10px 0 10px 22px;border-bottom:1px dashed var(--line);font-size:15px;position:relative;color:var(--ink-2)}
+.col-card li:last-child{border-bottom:none}
+.col-card li::before{position:absolute;left:2px;font-family:var(--mono)}
+.col-card.next li::before{content:"+";color:var(--good);font-weight:700}
+.col-card.limits li::before{content:"–";color:var(--accent);font-weight:700}
+.col-card li code{color:var(--accent-dark)}
+/* ---------- footer ---------- */
+footer{border-top:1px solid var(--line);padding:44px 0 56px;background:var(--paper-2)}
+.foot{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;align-items:flex-start}
+.foot h2{font-size:30px;margin:0 0 8px}
+.foot p{color:var(--muted);max-width:52ch;font-size:15px}
+.foot .mono-links{display:flex;gap:18px;font-family:var(--mono);font-size:14px;flex-wrap:wrap}
+.foot .mono-links a{text-decoration:none;border-bottom:1px solid var(--line-2)}
+.foot .mono-links a:hover{color:var(--accent);border-color:var(--accent)}
+</style>
+<nav aria-label="Primary">
+  <div class="nav-in">
+    <a class="brand" href="#top"><span class="brand-mark">K</span>Kvix<small>cppcache · v1</small></a>
+    <div class="nav-links">
+      <a href="#try">Try it</a><a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#benchmarks">Benchmarks</a><a href="#commands">Commands</a><a href="#build">Build</a>
+    </div>
+    <button class="menu-btn" id="menuBtn" aria-expanded="false" aria-controls="mobileMenu">menu</button>
+    <div class="nav-cta">
+      <a class="btn btn-ghost btn-sm" href="https://github.com/Nagaraj0000b/Kvix" target="_blank" rel="noopener">GitHub ↗</a>
+    </div>
+  </div>
+  <div class="mobile-menu" id="mobileMenu">
+    <a href="#try">Try it</a><a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#benchmarks">Benchmarks</a><a href="#commands">Commands</a><a href="#build">Build</a>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="wrap">
+    <div class="hero-grid">
+      <div>
+        <p class="eyebrow">C++17 · epoll · RESP — written from scratch</p>
+        <h1>A Redis-compatible cache, built from <em>raw sockets.</em></h1>
+        <p class="lead">Kvix is a single-threaded, in-memory key-value server. No framework, no library hiding the hard parts — <code>socket()</code>, <code>epoll</code>, a hand-written RESP parser, TTL, O(1) LRU eviction and disk persistence with crash recovery. It speaks the real Redis wire protocol, so <code>redis-cli</code> just works.</p>
+        <div class="hero-ctas">
+          <a class="btn btn-primary" href="#try">Try it in your browser ↓</a>
+          <a class="btn btn-ghost" href="https://github.com/Nagaraj0000b/Kvix" target="_blank" rel="noopener">Read the source ↗</a>
+        </div>
+        <dl class="hero-meta">
+          <div><dt>Listen</dt><dd>:6380</dd></div>
+          <div><dt>Threads</dt><dd>1</dd></div>
+          <div><dt>Commands</dt><dd>11</dd></div>
+          <div><dt>Platform</dt><dd>Linux / WSL2</dd></div>
+        </dl>
+      </div>
+      <div class="resp-card" aria-label="Example RESP encoding of SET name nagaraj">
+        <header><span>on the wire — <b>redis-cli -p 6380</b></span><span>TCP :6380</span></header>
+        <div class="resp-body">
+          <div><span class="star">*3</span><span class="crlf">\r\n</span></div>
+          <div><span class="dollar">$3</span><span class="crlf">\r\n</span> <span class="str">SET</span><span class="crlf">\r\n</span></div>
+          <div><span class="dollar">$4</span><span class="crlf">\r\n</span> <span class="str">name</span><span class="crlf">\r\n</span></div>
+          <div><span class="dollar">$7</span><span class="crlf">\r\n</span> <span class="str">nagaraj</span><span class="crlf">\r\n</span></div>
+          <div class="note">An array of 3 bulk strings. <span class="star">*</span> = count, <span class="dollar">$</span> = length. Nothing here is a text format — that is exactly why the real client can talk to it.</div>
+        </div>
+        <div class="resp-reply"><span class="ok">+OK\r\n</span><span>reply, after fsync</span></div>
+      </div>
+    </div>
+    <div class="spec-strip">
+      <div><b>~173,600</b><span>GET ops/sec — 50 connections, redis-benchmark, WSL2</span></div>
+      <div><b>0.12 ms</b><span>median GET latency, same run</span></div>
+      <div><b>kill -9</b><span>recovery verified: snapshot + AOF replay</span></div>
+      <div><b>5 layers</b><span>net → protocol → command → store → persistence</span></div>
+    </div>
+  </div>
+</header>
+
+<section id="try">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <p class="eyebrow">01 — Try it</p>
+      <h2>A working model of the store, in your browser.</h2>
+      <p class="lead">This REPL mirrors the real <code>DataStore</code> rules: the 5-key LRU cap, lazy expiry, <code>SET</code> clearing TTLs, <code>INCR</code> preserving them, writes logged to an AOF before they reply. Kill it with <code>kill -9</code> and watch it recover. It is a JavaScript model of the semantics — the actual server is the C++ code linked below.</p>
+    </div>
+    <div class="repl-shell">
+      <div>
+        <div class="term" role="region" aria-label="Interactive Kvix terminal">
+          <div class="term-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><b>redis-cli -p 6380</b><span id="termState" class="live">● running</span></div>
+          <div class="term-out" id="termOut" aria-live="polite"></div>
+          <form class="term-form" id="termForm">
+            <label class="prompt" for="termInput">127.0.0.1:6380&gt;</label>
+            <input id="termInput" autocomplete="off" spellcheck="false" placeholder="type a command — e.g. SET name nagaraj" aria-label="Command input">
+          </form>
+        </div>
+        <div class="chips" aria-label="Example commands">
+          <button class="chip" type="button">PING</button>
+          <button class="chip" type="button">SET name nagaraj</button>
+          <button class="chip" type="button">GET name</button>
+          <button class="chip" type="button">EXPIRE name 10</button>
+          <button class="chip" type="button">INCR counter</button>
+          <button class="chip" type="button">KEYS *</button>
+          <button class="chip" type="button">SAVE</button>
+          <button class="chip" type="button">FLUSHALL</button>
+        </div>
+      </div>
+      <div>
+        <div class="panel">
+          <h3>Store — recency order</h3>
+          <div class="body">
+            <div id="storeList"></div>
+            <div class="capbar" id="capbar" aria-hidden="true"></div>
+            <p class="fineprint" style="margin-top:10px">Front = most recently used. A <code>GET</code> counts as use. Cap is <b>5 keys</b> — small on purpose, so eviction is observable. The C++ build counts keys, not bytes.</p>
+          </div>
+        </div>
+        <div class="panel">
+          <h3>Persistence</h3>
+          <div class="body">
+            <div id="aofList"></div>
+            <p class="fineprint" style="margin-top:12px" id="snapNote">No snapshot yet. <code>SAVE</code> dumps the store and truncates the AOF.</p>
+            <div class="pers-btns">
+              <button class="btn btn-danger btn-sm" id="killBtn" type="button">kill -9</button>
+              <button class="btn btn-dark2 btn-sm" id="restartBtn" type="button" disabled>restart</button>
+              <button class="btn btn-ghost btn-sm" id="seedBtn" type="button">Run README example</button>
+              <button class="btn btn-ghost btn-sm" id="resetBtn" type="button">Reset</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="fineprint">Demo guardrails: the browser model rejects malformed numbers instead of crashing. The C++ build does not yet — unguarded <code>stoll()</code> calls on bad input are listed honestly under <a href="#limits">Limits</a>.</p>
+  </div>
+</section>
+<section id="architecture">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <p class="eyebrow">02 — Architecture</p>
+      <h2>Five layers. One thread. No hidden magic.</h2>
+      <p class="lead">Each folder is one responsibility, and internally everything is a direct C++ call — there is no IPC, no service bus, no ORM. Pick a layer, or step through what happens when a client runs <code>SET name nagaraj</code>.</p>
+    </div>
+    <div class="arch-grid">
+      <div class="layers" id="layers">
+        <button class="layer" type="button" data-layer="0"><div class="l-top"><h3>net — Server</h3><span class="l-num">01</span></div><div class="files">src/net/Server.{h,cpp}</div><p>Raw sockets + the <code>epoll</code> loop, non-blocking I/O, and one persistent buffer per connection — so a command split across packets is reassembled before it is parsed.</p></button>
+        <div class="layer-arrow">↓</div>
+        <button class="layer" type="button" data-layer="1"><div class="l-top"><h3>protocol — RespParser + RespReply</h3><span class="l-num">02</span></div><div class="files">src/protocol/</div><p>Bytes become a command (<code>vector&lt;string&gt;</code>); replies become bytes. The same parser reads commands off the wire and back off disk.</p></button>
+        <div class="layer-arrow">↓</div>
+        <button class="layer" type="button" data-layer="2"><div class="l-top"><h3>command — CommandRegistry</h3><span class="l-num">03</span></div><div class="files">src/command/</div><p>One small class per command. The registry maps a name to its object, and <code>changesData()</code> decides whether a write gets logged. Adding a command = one file + one registration line.</p></button>
+        <div class="layer-arrow">↓</div>
+        <button class="layer" type="button" data-layer="3"><div class="l-top"><h3>store — DataStore</h3><span class="l-num">04</span></div><div class="files">src/store/DataStore.{h,cpp}</div><p>An <code>unordered_map</code> plus TTL expiry and an O(1) LRU recency list. The network and command layers only ever call its methods — never touch the map.</p></button>
+        <div class="layer-arrow">↓</div>
+        <button class="layer" type="button" data-layer="4"><div class="l-top"><h3>persistence — Aof + Snapshot</h3><span class="l-num">05</span></div><div class="files">src/persistence/</div><p>Every write is appended to the AOF and <code>fsync</code>'d before the reply. Snapshots checkpoint the full store. Startup recovery = load snapshot, then replay the AOF on top.</p></button>
+      </div>
+      <aside class="trace" aria-live="polite">
+        <h3>Request trace — <span class="step-count" id="traceCount">Step 1 of 6</span></h3>
+        <h4 id="traceTitle">Bytes arrive</h4>
+        <p id="traceText"></p>
+        <pre id="traceCode"></pre>
+        <div class="trace-nav">
+          <button type="button" id="tracePrev">← Prev</button>
+          <button type="button" id="traceNext">Next →</button>
+          <div class="trace-dots" id="traceDots"></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<section id="decisions">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <p class="eyebrow">03 — Design decisions</p>
+      <h2>The choices that matter — and what they cost.</h2>
+      <p class="lead">Every decision below is a tradeoff, stated plainly. This is the part of the project that survives an interview, because each one can be defended from the code.</p>
+    </div>
+    <div class="decisions">
+      <article class="decision reveal">
+        <p class="d-num">DECISION 01</p><h3>One thread, not one per client</h3>
+        <p>A single <code>epoll</code> loop asks the kernel which sockets are ready and only touches those. No locks, no race conditions, and every command runs atomically. A thread per client would mostly buy lock contention and context switches — for a workload that is network-bound, not CPU-bound.</p>
+        <p>This is the same model real Redis uses. The counterpoint is real: a thread pool would help CPU-heavy commands. A key-value store does not have any.</p>
+        <div class="tradeoff"><b>Tradeoff</b>One slow command blocks everyone. <code>SAVE</code> blocks the loop while it writes the snapshot.</div>
+      </article>
+      <article class="decision reveal">
+        <p class="d-num">DECISION 02</p><h3>TTL: lazy + active, no timer per key</h3>
+        <p>A million keys would mean a million timers. Instead, expiry is checked lazily on access, and a periodic sweep (driven by the <code>epoll_wait</code> 1-second timeout, not a separate thread) mops up expired keys nobody reads again.</p>
+        <pre><span class="cm">// DataStore::isItemExpired — checked on every access</span>
+return item.expiryTimestamp != 0
+    &amp;&amp; time(nullptr) &gt;= item.expiryTimestamp;</pre>
+        <div class="tradeoff"><b>Tradeoff</b>The active sweep only runs when the loop is idle. Under continuous load, cold expired keys wait until they are accessed.</div>
+      </article>
+      <article class="decision reveal">
+        <p class="d-num">DECISION 03</p><h3>LRU eviction in O(1)</h3>
+        <p>A hash map plus a doubly linked list of keys in recency order. Each entry caches an iterator to its own node, so moving a key to the front — or dropping the least-recently-used from the back — never scans the list.</p>
+        <pre><span class="cm">// markAsRecentlyUsed: erase + push_front via the cached iterator</span>
+recencyOrder.erase(items[key].recencyNode);
+recencyOrder.push_front(key);
+items[key].recencyNode = recencyOrder.begin();</pre>
+        <div class="tradeoff"><b>Tradeoff</b>The cap counts keys, not real memory bytes. Redis tracks <code>maxmemory</code>; this is a documented simplification, set to 5 so eviction is easy to watch.</div>
+      </article>
+      <article class="decision reveal">
+        <p class="d-num">DECISION 04</p><h3>AOF + snapshot: durability vs. speed</h3>
+        <p>Writes are logged and <code>fsync</code>'d <em>before</em> the client sees <code>+OK</code> — if a client saw success, the write survives a crash. Snapshots checkpoint the full store so recovery is fast, and the AOF is truncated because the snapshot now covers it.</p>
+        <pre><span class="cm">// Aof::append — safest appendfsync mode: "always"</span>
+fwrite(encoded.data(), 1, encoded.size(), fileHandle);
+fflush(fileHandle);              <span class="cm">// out of our buffer</span>
+fsync(fileno(fileHandle));        <span class="cm">// onto physical disk</span></pre>
+        <div class="tradeoff"><b>Tradeoff</b>That <code>fsync</code> is the whole performance story: ~201 SET/sec vs ~173,600 GET/sec. <code>everysec</code> batching is the planned fix — at the cost of up to ~1s of data on a crash.</div>
+      </article>
+    </div>
+  </div>
+</section>
+<section id="benchmarks">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <p class="eyebrow">04 — Benchmarks</p>
+      <h2>Measured with the real <code>redis-benchmark</code>.</h2>
+      <p class="lead">Not a hand-rolled load generator — the tool Redis ships, pointed at port 6380. The interesting result is not the big number. It is the 860× gap between the two.</p>
+    </div>
+    <div class="bench-grid">
+      <div class="bench-hero reveal">
+        <p class="eyebrow" style="color:#D98E5F">GET — read path, no disk touched</p>
+        <div class="big">~173,600 <small>ops/sec</small></div>
+        <p>Median latency 0.12 ms across 50 concurrent connections. This is the raw throughput of the single-threaded <code>epoll</code> loop.</p>
+        <div class="bar-row">
+          <div class="bar-label"><span>GET</span><b>~173,600 /s · 0.12 ms</b></div>
+          <div class="bar-track"><div class="bar-fill" data-width="100"></div></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-label"><span>SET</span><b>~201 /s · ~239 ms</b></div>
+          <div class="bar-track"><div class="bar-fill set" data-width="22"></div></div>
+        </div>
+        <p style="margin-top:16px">Bars on a log scale — on a linear scale the SET bar would be invisible. That invisibility <em>is</em> the finding: the only extra work a SET does is one <code>fsync</code>, and one <code>fsync</code> on WSL2 costs several milliseconds. 1 ÷ ~5 ms ≈ 200/sec. The math matches the measurement.</p>
+      </div>
+      <div class="reveal">
+        <table class="bench-table">
+          <thead><tr><th>Command</th><th>Throughput</th><th>p50</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">GET</td><td class="num">~173,600 ops/sec</td><td class="num">0.12 ms</td></tr>
+            <tr><td class="mono">SET</td><td class="num">~201 ops/sec</td><td class="num">~239 ms</td></tr>
+            <tr><td class="mono">Ratio</td><td class="num">~860×</td><td class="num">—</td></tr>
+          </tbody>
+        </table>
+        <p class="method">Method: optimized build (<code>g++ -std=c++17 -O2</code>), WSL2, <code>redis-benchmark -p 6380 -t get,set -n 100000 -c 50 -q</code> for GET and <code>-n 2000</code> for SET (100k writes would take ~8 minutes at 200/sec). <code>ping</code> is excluded — its default inline protocol is not RESP arrays, which this server does not accept.</p>
+        <p class="method">One run, no repetitions, no Redis baseline, no p99 reported. The numbers are quoted exactly as measured — including their limits.</p>
+      </div>
+    </div>
+    <div class="prove">
+      <div><h3>What this proves</h3><p>The single-threaded design really does serve 50 concurrent connections at high read throughput, and the <code>fsync</code> cost is the <em>only</em> thing standing between this and fast writes. That is a measured durability tradeoff, not a guess.</p></div>
+      <div><h3>What it does not prove</h3><p>Production readiness. The store caps at 5 keys, so this is not cache-hit behaviour at scale. No error rates, no p99, no head-to-head against real Redis. The next step is an <code>everysec</code> fsync policy — which should move writes into the tens of thousands/sec.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="commands">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <p class="eyebrow">05 — Commands</p>
+      <h2>Eleven commands, one class each.</h2>
+      <p class="lead">Every command is a small class overriding <code>run()</code> and <code>changesData()</code>. Search, then click a row to load it into the terminal above.</p>
+    </div>
+    <div class="cmd-tools">
+      <input id="cmdSearch" type="search" placeholder="Filter commands — try “ttl” or “key”…" aria-label="Filter commands">
+      <span class="cmd-count" id="cmdCount">11 commands</span>
+    </div>
+    <div style="overflow-x:auto">
+    <table class="cmds" id="cmdTable">
+      <thead><tr><th>Command</th><th>Syntax</th><th>Returns</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr data-cmd="ping"><td class="cmd">PING</td><td class="syn">PING</td><td class="ret">PONG</td><td class="desc">Liveness check. No arguments.</td></tr>
+        <tr data-cmd="set"><td class="cmd">SET</td><td class="syn">SET key value</td><td class="ret">OK</td><td class="desc">Stores a value. Clears any old TTL on the key; may evict the LRU key if the store is full.</td></tr>
+        <tr data-cmd="get"><td class="cmd">GET</td><td class="syn">GET key</td><td class="ret">bulk string / (nil)</td><td class="desc">Lazy expiry: an expired key is deleted on access. A read counts as “used” for LRU.</td></tr>
+        <tr data-cmd="del"><td class="cmd">DEL</td><td class="syn">DEL key</td><td class="ret">(integer) 1 / 0</td><td class="desc">1 if the key existed and was removed.</td></tr>
+        <tr data-cmd="exists"><td class="cmd">EXISTS</td><td class="syn">EXISTS key</td><td class="ret">(integer) 1 / 0</td><td class="desc">Expired keys count as missing — and are cleaned up.</td></tr>
+        <tr data-cmd="expire"><td class="cmd">EXPIRE</td><td class="syn">EXPIRE key seconds</td><td class="ret">(integer) 1 / 0</td><td class="desc">Sets an absolute expiry timestamp. 0 if the key does not exist.</td></tr>
+        <tr data-cmd="ttl"><td class="cmd">TTL</td><td class="syn">TTL key</td><td class="ret">(integer) seconds / −1 / −2</td><td class="desc">−2 = missing, −1 = exists with no TTL. Second resolution.</td></tr>
+        <tr data-cmd="incr"><td class="cmd">INCR</td><td class="syn">INCR key</td><td class="ret">(integer) new value</td><td class="desc">Missing key starts at 0. Preserves an existing TTL. Errors on non-integer values.</td></tr>
+        <tr data-cmd="keys"><td class="cmd">KEYS</td><td class="syn">KEYS *</td><td class="ret">array of keys</td><td class="desc">Only <code>*</code> is supported — the pattern argument is required but ignored. No glob matching.</td></tr>
+        <tr data-cmd="flushall"><td class="cmd">FLUSHALL</td><td class="syn">FLUSHALL</td><td class="ret">OK</td><td class="desc">Empties the store and the recency list. Logged to the AOF.</td></tr>
+        <tr data-cmd="save"><td class="cmd">SAVE</td><td class="syn">SAVE</td><td class="ret">OK</td><td class="desc">Dumps a full snapshot to disk, then truncates the AOF. Not itself AOF-logged.</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="fineprint">Command names are case-insensitive (<code>set</code>, <code>SET</code> and <code>Set</code> all match). Unknown commands get <code>-ERR unknown command</code>. Only RESP arrays of bulk strings are accepted — inline protocol like <code>PING\r\n</code> is a protocol error.</p>
+  </div>
+</section>
+<section id="build">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <p class="eyebrow">06 — Build &amp; run</p>
+      <h2>Two build paths, one binary.</h2>
+      <p class="lead">Needs Linux — <code>epoll</code> is Linux-only, and WSL2 is fine. The binary is still called <code>cppcache</code>; the project is Kvix.</p>
+    </div>
+    <div class="tabs" role="tablist" aria-label="Build method">
+      <button type="button" class="on" data-tab="gpp" role="tab" aria-selected="true">g++</button>
+      <button type="button" data-tab="cmake" role="tab" aria-selected="false">CMake</button>
+    </div>
+    <div class="codeblock" id="code-gpp"><button class="copy-btn" type="button" data-copy="gpp">copy</button><span class="cm"># one command, no build system needed</span>
+g++ -std=c++17 -O2 -I src $(find src -name '*.cpp') -o cppcache
+
+./cppcache        <span class="cm"># listening on port 6380</span></div>
+    <div class="codeblock" id="code-cmake" hidden><button class="copy-btn" type="button" data-copy="cmake">copy</button>cmake -B build &amp;&amp; cmake --build build
+
+./build/cppcache  <span class="cm"># binary at build/cppcache</span></div>
+    <div class="build-grid">
+      <div class="reveal">
+        <h3 style="margin-bottom:12px">Then talk to it with the real <code>redis-cli</code></h3>
+        <div class="codeblock" style="border-radius:10px"><button class="copy-btn" type="button" data-copy="cli">copy</button>sudo apt-get install -y redis-tools   <span class="cm"># if needed</span>
+
+redis-cli -p 6380 ping                  <span class="cm"># PONG</span>
+redis-cli -p 6380 set name nagaraj      <span class="cm"># OK</span>
+redis-cli -p 6380 get name              <span class="cm"># "nagaraj"</span>
+redis-cli -p 6380 expire name 60        <span class="cm"># (integer) 1</span>
+redis-cli -p 6380 ttl name              <span class="cm"># (integer) 60</span>
+redis-cli -p 6380 incr counter          <span class="cm"># (integer) 1</span>
+redis-cli -p 6380 keys "*"              <span class="cm"># 1) "name"  2) "counter"</span>
+redis-cli -p 6380 save                  <span class="cm"># OK — snapshot to disk</span></div>
+      </div>
+      <div class="reveal">
+        <h3 style="margin-bottom:12px">Crash recovery, by hand</h3>
+        <ul class="checklist">
+          <li>Write some keys, note their TTLs.</li>
+          <li><code>kill -9</code> the server — no clean shutdown.</li>
+          <li>Restart it. Keys and TTLs come back.</li>
+          <li>Recovery rebuilds state from <code>cppcache.snapshot</code>, then replays <code>cppcache.aof</code> on top.</li>
+        </ul>
+        <p class="fineprint">Stale binary still holding the port? <code>ss -ltnp | grep 6380</code>, then <code>pkill -f ./cppcache</code> before retesting.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="limits">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <p class="eyebrow">07 — Honest limits &amp; next steps</p>
+      <h2>What is not done — and where it goes next.</h2>
+      <p class="lead">A finished, defensible subset beats a half-built claim of full Redis compatibility. This page does not pretend otherwise.</p>
+    </div>
+    <div class="two-col">
+      <div class="col-card next reveal">
+        <p class="eyebrow">Next</p>
+        <h3>What I would do next</h3>
+        <ul>
+          <li><b>Configurable fsync policy</b> — <code>always</code> vs <code>everysec</code>. Batching syncs on a 1-second timer should push writes into the tens of thousands/sec, at the cost of up to ~1s of data on a crash.</li>
+          <li><b>Replication</b> — primary → replica, streaming the write log to a follower for read scaling and failover.</li>
+          <li><b>More data types</b> — lists, hashes, sorted sets — and Pub/Sub.</li>
+          <li><b>GoogleTest suite</b> — the parser, store and LRU are each isolated enough to test on their own.</li>
+          <li><b>Real memory-based eviction</b> and glob-pattern <code>KEYS</code>.</li>
+        </ul>
+      </div>
+      <div class="col-card limits reveal">
+        <p class="eyebrow">Limits</p>
+        <h3>Known, documented simplifications</h3>
+        <ul>
+          <li><b>5-key cap, counted by keys</b> — not real memory bytes, and hardcoded. The store has never been tested at scale.</li>
+          <li><b>Redis subset</b> — no inline protocol, <code>CONFIG</code>, <code>AUTH</code>, TLS, clustering, or lists/hashes/sets.</li>
+          <li><b>No automated tests or CI</b> — verification is manual <code>redis-cli</code> sequences and one benchmark run per command.</li>
+          <li><b>Malformed input can crash it</b> — unguarded <code>stoll()</code>/<code>stoi()</code> calls on bad input; <code>SAVE</code> blocks the event loop; snapshot writes are not atomic.</li>
+          <li><b>Single process, all interfaces</b> — port 6380 is hardcoded and it binds <code>INADDR_ANY</code>. Do not expose it as-is.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot">
+    <div>
+      <h2>Kvix</h2>
+      <p>Built by Nagaraj — a C++17 key-value server written from raw sockets, documented honestly, benchmarks and limits included. The binary is still <code>cppcache</code>; the project is Kvix.</p>
+    </div>
+    <div class="mono-links">
+      <a href="https://github.com/Nagaraj0000b/Kvix" target="_blank" rel="noopener">github.com/Nagaraj0000b/Kvix ↗</a>
+      <a href="#top">Back to top ↑</a>
+    </div>
+  </div>
+</footer>
+<script>
+"use strict";
+/* ---------- mobile menu ---------- */
+const menuBtn=document.getElementById('menuBtn'), mobileMenu=document.getElementById('mobileMenu');
+menuBtn.addEventListener('click',()=>{const open=mobileMenu.classList.toggle('open');menuBtn.setAttribute('aria-expanded',open);});
+mobileMenu.querySelectorAll('a').forEach(a=>a.addEventListener('click',()=>mobileMenu.classList.remove('open')));
+
+/* ---------- reveal on scroll ---------- */
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target);}}),{threshold:.12});
+document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
+const barIO=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.querySelectorAll('.bar-fill').forEach(b=>b.style.width=b.dataset.width+'%');barIO.unobserve(e.target);}}),{threshold:.4});
+document.querySelectorAll('.bench-hero').forEach(el=>barIO.observe(el));
+
+/* ---------- copy buttons ---------- */
+const SNIPPETS={
+  gpp:"g++ -std=c++17 -O2 -I src $(find src -name '*.cpp') -o cppcache\n\n./cppcache        # listening on port 6380",
+  cmake:"cmake -B build && cmake --build build\n\n./build/cppcache  # binary at build/cppcache",
+  cli:"sudo apt-get install -y redis-tools   # if needed\n\nredis-cli -p 6380 ping                  # PONG\nredis-cli -p 6380 set name nagaraj      # OK\nredis-cli -p 6380 get name              # \"nagaraj\"\nredis-cli -p 6380 expire name 60        # (integer) 1\nredis-cli -p 6380 ttl name              # (integer) 60\nredis-cli -p 6380 incr counter          # (integer) 1\nredis-cli -p 6380 keys \"*\"              # 1) \"name\"  2) \"counter\"\nredis-cli -p 6380 save                  # OK — snapshot to disk"
+};
+document.querySelectorAll('.copy-btn').forEach(b=>b.addEventListener('click',async()=>{
+  try{await navigator.clipboard.writeText(SNIPPETS[b.dataset.copy]);b.textContent='copied ✓';}
+  catch(e){b.textContent='select & copy';}
+  setTimeout(()=>b.textContent='copy',1600);
+}));
+
+/* ---------- build tabs ---------- */
+document.querySelectorAll('.tabs button').forEach(btn=>btn.addEventListener('click',()=>{
+  document.querySelectorAll('.tabs button').forEach(b=>{b.classList.toggle('on',b===btn);b.setAttribute('aria-selected',b===btn);});
+  document.getElementById('code-gpp').hidden=btn.dataset.tab!=='gpp';
+  document.getElementById('code-cmake').hidden=btn.dataset.tab!=='cmake';
+}));
+
+/* ---------- request trace ---------- */
+const STEPS=[
+ {layer:0,title:'Bytes arrive',text:'redis-cli encodes the command as a RESP array and sends it over TCP. The epoll loop wakes when the socket is readable, and handleClientData() reads everything currently available into that connection\u2019s buffer.',code:'*3\\r\\n$3\\r\\nSET\\r\\n$4\\r\\nname\\r\\n$7\\r\\nnagaraj\\r\\n'},
+ {layer:0,title:'A buffer per connection',text:'Bytes are appended to clientBuffers[fd]. If the parser reports PARSE_INCOMPLETE, the loop waits for more data — a command split across two packets is reassembled, never rejected. Pipelined commands are drained in a loop from the same buffer.',code:'while (true) {\n  parsed = tryParseCommand(clientBuffers[fd]);\n  if (parsed.status == PARSE_INCOMPLETE) break;\n  ...\n  clientBuffers[fd].erase(0, parsed.bytesConsumed);\n}'},
+ {layer:1,title:'Parse',text:'RespParser::tryParseCommand pulls out one complete command and reports exactly how many bytes it consumed, so the caller can erase just those bytes and check for the next command behind it.',code:'ParseResult { status = PARSE_COMPLETE,\n  args = ["SET", "name", "nagaraj"],\n  bytesConsumed = 27 }'},
+ {layer:2,title:'Dispatch',text:'CommandRegistry looks the name up (case-insensitively) and returns the SetCommand object. No switch statement — one class per command, registered once.',code:'Command* command = registry.findCommand(args[0]);\n// -> SetCommand::run(context, args)'},
+ {layer:3,title:'Store',text:'DataStore::setValue overwrites the value, clears any old TTL (SET resets expiryTimestamp to 0), and moves the key to the front of the recency list. A brand-new key at the 5-key cap first evicts the back of the list.',code:'found->second.value = value;\nfound->second.expiryTimestamp = 0;\nmarkAsRecentlyUsed(key);'},
+ {layer:4,title:'Persist, then reply',text:'Because SetCommand::changesData() is true and the reply is not an error, the server appends the RESP-encoded command to the AOF and fsyncs it — before +OK is written back. A client that sees +OK has a durable write.',code:'if (command->changesData() && !replyIsError)\n  aof.append(commandArgs);  // fwrite + fflush + fsync\n\n+OK\\r\\n'}
+];
+let stepIdx=0;
+const dotsWrap=document.getElementById('traceDots');
+STEPS.forEach((_,i)=>{const d=document.createElement('i');d.setAttribute('role','button');d.setAttribute('aria-label','Step '+(i+1));d.addEventListener('click',()=>showStep(i));dotsWrap.appendChild(d);});
+function showStep(i){
+  stepIdx=Math.max(0,Math.min(STEPS.length-1,i));
+  const s=STEPS[stepIdx];
+  document.getElementById('traceCount').textContent='Step '+(stepIdx+1)+' of '+STEPS.length;
+  document.getElementById('traceTitle').textContent=s.title;
+  document.getElementById('traceText').textContent=s.text;
+  document.getElementById('traceCode').textContent=s.code;
+  document.getElementById('tracePrev').disabled=stepIdx===0;
+  document.getElementById('traceNext').disabled=stepIdx===STEPS.length-1;
+  document.querySelectorAll('#layers .layer').forEach((el,li)=>el.classList.toggle('active',li===s.layer));
+  [...dotsWrap.children].forEach((d,di)=>d.classList.toggle('on',di===stepIdx));
+}
+document.getElementById('tracePrev').addEventListener('click',()=>showStep(stepIdx-1));
+document.getElementById('traceNext').addEventListener('click',()=>showStep(stepIdx+1));
+document.querySelectorAll('#layers .layer').forEach(el=>el.addEventListener('click',()=>{
+  const li=+el.dataset.layer; const idx=STEPS.findIndex(s=>s.layer===li); showStep(idx<0?stepIdx:idx);
+}));
+showStep(0);
+</script>
+<script>
+"use strict";
+/* ================= REPL — JS model of DataStore / Server =================
+   Rules mirrored from src/store/DataStore.cpp and src/net/Server.cpp:
+   - cap 5 keys; SET clears TTL; GET touches LRU; INCR preserves TTL
+   - writes (changesData && not error) appended to AOF, only after success
+   - SAVE = snapshot copy + truncate AOF; recovery = snapshot, then AOF replay
+   - lazy expiry on access + 1s active sweep (epoll_wait timeout)          */
+const MAX_KEYS=5;
+const outEl=document.getElementById('termOut'), form=document.getElementById('termForm'),
+      input=document.getElementById('termInput'), termState=document.getElementById('termState'),
+      storeList=document.getElementById('storeList'), capbar=document.getElementById('capbar'),
+      aofList=document.getElementById('aofList'), snapNote=document.getElementById('snapNote'),
+      killBtn=document.getElementById('killBtn'), restartBtn=document.getElementById('restartBtn'),
+      resetBtn=document.getElementById('resetBtn'), seedBtn=document.getElementById('seedBtn');
+
+let items=new Map();      // key -> {value, expiry: epoch ms | 0}
+let recency=[];           // front (MRU) first, back (LRU) last
+let aof=[];               // array of arg arrays
+let snapshotData=null;     // array of {key, value, expiry}
+let alive=true, history=[], histIdx=-1;
+
+const now=()=>Date.now();
+const isExpired=it=>it.expiry!==0 && now()>=it.expiry;
+function touch(key){const i=recency.indexOf(key); if(i>-1) recency.splice(i,1); recency.unshift(key);}
+function purgeIfExpired(key){const it=items.get(key); if(it && isExpired(it)){items.delete(key); recency=recency.filter(k=>k!==key); return true;} return false;}
+function evictIfFull(){ if(items.size<MAX_KEYS) return; const lru=recency[recency.length-1]; if(lru!==undefined){items.delete(lru); recency.pop(); printSys('evicted LRU key "'+lru+'" (cap '+MAX_KEYS+')');} }
+
+function encodeRESP(args){ let s='*'+args.length+'\r\n'; for(const a of args) s+='$'+a.length+'\r\n'+a+'\r\n'; return s; }
+function printLine(html, cls){ const d=document.createElement('div'); if(cls) d.className=cls; d.innerHTML=html; outEl.appendChild(d); outEl.scrollTop=outEl.scrollHeight; }
+function printSys(t){ printLine(t,'sys'); }
+function printEcho(raw){ printLine('<span class="prompt">127.0.0.1:6380&gt;</span> '+escapeHtml(raw),'echo'); }
+function printOut(text, isErr){ printLine(escapeHtml(text), 'out'+(isErr?' err':'')); }
+function escapeHtml(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+/* returns {text, isErr, changesData} — pure store logic, no AOF side effects */
+function execute(args){
+  const [cmd, ...rest]=args, name=(cmd||'').toUpperCase();
+  const wrong=()=>({text:"(error) wrong number of arguments for '"+name.toLowerCase()+"' command", isErr:true, changesData:false});
+  switch(name){
+    case 'PING': return {text:'PONG', isErr:false, changesData:false};
+    case 'SET': {
+      if(rest.length!==2) return wrong();
+      const [k,v]=rest;
+      if(items.has(k) && !purgeIfExpired(k)){ items.get(k).value=v; items.get(k).expiry=0; touch(k); }
+      else { evictIfFull(); items.set(k,{value:v,expiry:0}); recency.unshift(k); }
+      return {text:'OK', isErr:false, changesData:true};
+    }
+    case 'GET': {
+      if(rest.length!==1) return wrong();
+      if(!items.has(rest[0]) || purgeIfExpired(rest[0])) return {text:'(nil)', isErr:false, changesData:false};
+      touch(rest[0]); return {text:'"'+items.get(rest[0]).value+'"', isErr:false, changesData:false};
+    }
+    case 'DEL': {
+      if(rest.length!==1) return wrong();
+      if(!items.has(rest[0]) || purgeIfExpired(rest[0])) return {text:'(integer) 0', isErr:false, changesData:true};
+      items.delete(rest[0]); recency=recency.filter(k=>k!==rest[0]);
+      return {text:'(integer) 1', isErr:false, changesData:true};
+    }
+    case 'EXISTS': {
+      if(rest.length!==1) return wrong();
+      return {text:'(integer) '+((items.has(rest[0]) && !purgeIfExpired(rest[0]))?1:0), isErr:false, changesData:false};
+    }
+    case 'EXPIRE': {
+      if(rest.length!==2) return wrong();
+      if(!/^-?\d+$/.test(rest[1])) return {text:'(error) value is not an integer or out of range', isErr:true, changesData:false};
+      if(!items.has(rest[0]) || purgeIfExpired(rest[0])) return {text:'(integer) 0', isErr:false, changesData:true};
+      items.get(rest[0]).expiry=now()+Number(rest[1])*1000;
+      return {text:'(integer) 1', isErr:false, changesData:true};
+    }
+    case 'TTL': {
+      if(rest.length!==1) return wrong();
+      const it=items.get(rest[0]);
+      if(!it || isExpired(it)){ if(it) purgeIfExpired(rest[0]); return {text:'(integer) -2', isErr:false, changesData:false}; }
+      if(it.expiry===0) return {text:'(integer) -1', isErr:false, changesData:false};
+      return {text:'(integer) '+Math.max(0,Math.ceil((it.expiry-now())/1000)), isErr:false, changesData:false};
+    }
+    case 'INCR': {
+      if(rest.length!==1) return wrong();
+      const k=rest[0], exists=items.has(k) && !purgeIfExpired(k);
+      let current=0;
+      if(exists){ if(!/^-?\d+$/.test(items.get(k).value)) return {text:'(error) value is not an integer or out of range', isErr:true, changesData:false}; current=Number(items.get(k).value); }
+      const updated=current+1;
+      if(exists){ items.get(k).value=String(updated); touch(k); } /* TTL preserved — unlike SET */
+      else { evictIfFull(); items.set(k,{value:String(updated),expiry:0}); recency.unshift(k); }
+      return {text:'(integer) '+updated, isErr:false, changesData:true};
+    }
+    case 'KEYS': {
+      if(rest.length!==1) return wrong();
+      const keys=[...items.keys()].filter(k=>!isExpired(items.get(k)));
+      if(!keys.length) return {text:'(empty array)', isErr:false, changesData:false};
+      return {text:keys.map((k,i)=>(i+1)+') "'+k+'"').join('\n'), isErr:false, changesData:false};
+    }
+    case 'FLUSHALL': items.clear(); recency=[]; return {text:'OK', isErr:false, changesData:true};
+    case 'SAVE': {
+      snapshotData=[...items.entries()].filter(([,it])=>!isExpired(it)).map(([k,it])=>({key:k,value:it.value,expiry:it.expiry}));
+      aof=[];
+      return {text:'OK', isErr:false, changesData:false};
+    }
+    default: return {text:"(error) unknown command '"+cmd+"'", isErr:true, changesData:false};
+  }
+}
+function runCommand(raw, opts={}){
+  const args=raw.trim().split(/\s+/).filter(Boolean);
+  if(!args.length) return;
+  if(!opts.silent) printEcho(raw);
+  const r=execute(args);
+  if(!opts.replay && r.changesData && !r.isErr) aof.push(args); /* Server::processCommand: log only on success */
+  if(!opts.quiet) printOut(r.text, r.isErr);
+  if(!opts.silent && !opts.noResp) printLine('RESP → '+escapeHtml(encodeRESP(args).replace(/\r/g,'\\r').replace(/\n/g,'\\n')),'resp-line');
+  renderAll();
+  return r;
+}
+/* --- recovery: snapshot first (preserves TTLs), then replay AOF without re-logging --- */
+function recover(){
+  items.clear(); recency=[];
+  if(snapshotData) for(const s of snapshotData){ if(s.expiry && s.expiry<=now()) continue; items.set(s.key,{value:s.value,expiry:s.expiry}); recency.unshift(s.key); }
+  const replayed=[...aof];
+  for(const args of replayed) execute(args);
+  printSys('recovered '+items.size+' key(s) from disk — snapshot loaded, '+replayed.length+' AOF command(s) replayed');
+}
+function setAlive(v){
+  alive=v;
+  input.disabled=!v; killBtn.disabled=!v; restartBtn.disabled=v;
+  termState.textContent=v?'● running':'● killed';
+  termState.className=v?'live':'dead';
+  termState.id='termState';
+}
+function resetAll(){
+  items.clear(); recency=[]; aof=[]; snapshotData=null; setAlive(true);
+  outEl.innerHTML=''; printSys('connected to 127.0.0.1:6380 (Kvix, in-browser model)');
+  printSys('Try PING, SET name nagaraj, GET name — or press "Run README example".');
+  renderAll();
+}
+form.addEventListener('submit',e=>{ e.preventDefault(); const raw=input.value; if(!raw.trim()) return;
+  history.unshift(raw); histIdx=-1; input.value=''; if(alive) runCommand(raw); });
+input.addEventListener('keydown',e=>{
+  if(e.key==='ArrowUp' && history.length){ e.preventDefault(); histIdx=Math.min(histIdx+1,history.length-1); input.value=history[histIdx]; }
+  if(e.key==='ArrowDown'){ e.preventDefault(); histIdx=Math.max(histIdx-1,-1); input.value=histIdx<0?'':history[histIdx]; }
+});
+document.querySelectorAll('.chip').forEach(ch=>ch.addEventListener('click',()=>{ if(!alive) return; runCommand(ch.textContent); }));
+killBtn.addEventListener('click',()=>{ if(!alive) return; setAlive(false); printSys('— process killed (kill -9) — in-memory state lost. AOF + snapshot survive on disk.'); renderAll(); });
+restartBtn.addEventListener('click',()=>{ setAlive(true); printSys('— restarting ./cppcache —'); recover(); printSys('listening on port 6380 (epoll)...'); renderAll(); });
+resetBtn.addEventListener('click',resetAll);
+seedBtn.addEventListener('click',async()=>{ if(!alive) return; seedBtn.disabled=true;
+  for(const c of ['PING','SET name nagaraj','GET name','EXPIRE name 15','TTL name','INCR counter','INCR counter','KEYS *','SAVE','KEYS *']) { runCommand(c); await new Promise(r=>setTimeout(r,420)); }
+  printSys('— that was the README walkthrough. Now try kill -9 and restart.'); seedBtn.disabled=false; });
+
+/* --- panels --- */
+function renderAll(){
+  storeList.innerHTML=recency.length
+    ? recency.map((k,i)=>{ const it=items.get(k); const ttl=it&&it.expiry? Math.max(0,Math.ceil((it.expiry-now())/1000))+'s ttl' : 'no ttl';
+        return '<div class="store-row"><span class="k">'+escapeHtml(k)+'</span><span class="v">'+escapeHtml(it?it.value:'')+'</span><span>'+(i===0?'<span class="badge mru">MRU</span>':i===recency.length-1?'<span class="badge lru">LRU</span>':'')+' <span class="badge ttl">'+ttl+'</span></span></div>'; }).join('')
+    : '<p class="empty-note">Store is empty. SET something.</p>';
+  capbar.innerHTML=Array.from({length:MAX_KEYS},(_,i)=>'<i class="'+(i<recency.length?(i===recency.length-1?'fill old':'fill'):'')+'"></i>').join('');
+  aofList.innerHTML= aof.length
+    ? aof.map(a=>'<div class="aof-row"><span>'+escapeHtml(a.join(' '))+'</span><span class="fsync">fsync ✓</span></div>').join('')
+    : '<p class="empty-note">cppcache.aof is empty — writes land here, fsync\'d before the reply.</p>';
+  snapNote.innerHTML= snapshotData
+    ? 'Snapshot saved: <b>'+snapshotData.length+' key(s)</b> in <code>cppcache.snapshot</code>. AOF was truncated on SAVE.'
+    : 'No snapshot yet. <code>SAVE</code> dumps the store and truncates the AOF.';
+}
+/* active expiry sweep — the epoll_wait 1s timeout, in miniature */
+setInterval(()=>{ let changed=false; for(const k of [...items.keys()]) if(purgeIfExpired(k)) changed=true; if(changed) renderAll(); },1000);
+setInterval(()=>{ if(alive && recency.length) renderAll(); },1000);
+
+/* ---------- command table: filter + click-to-load ---------- */
+const cmdInput=document.getElementById('cmdSearch'), cmdCount=document.getElementById('cmdCount'),
+      rows=[...document.querySelectorAll('#cmdTable tbody tr')];
+cmdInput.addEventListener('input',()=>{
+  const q=cmdInput.value.toLowerCase().trim(); let n=0;
+  rows.forEach(r=>{ const show=!q||r.textContent.toLowerCase().includes(q); r.style.display=show?'':'none'; if(show) n++; });
+  cmdCount.textContent=n+' of 11 commands';
+});
+rows.forEach(r=>r.addEventListener('click',()=>{
+  const ex={'ping':'PING','set':'SET name nagaraj','get':'GET name','del':'DEL name','exists':'EXISTS name','expire':'EXPIRE name 60','ttl':'TTL name','incr':'INCR counter','keys':'KEYS *','flushall':'FLUSHALL','save':'SAVE'}[r.dataset.cmd];
+  input.value=ex; document.getElementById('try').scrollIntoView({behavior:'smooth'}); input.focus();
+}));
+
+resetAll();
+</script>
+</body>
+</html>
